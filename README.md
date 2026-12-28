@@ -8,8 +8,11 @@ The [default sizes](https://github.com/collindutrow/gpgpack/blob/main/docs/refer
 
 Requires Git, GnuPG, and stable Rust.
 
-- From source: `cargo install --path . --locked`
-- From crates.io after release: `cargo install gpgpack --locked`
+```sh
+cargo install gpgpack --locked
+```
+
+To install from a source checkout, run `cargo install --path . --locked`.
 
 ## Push
 
