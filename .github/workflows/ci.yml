@@ -1,0 +1,110 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      large_transfer:
+        description: Run the Linux transfer test exceeding 2 GiB (requires 24 GiB free)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Check the 500-line limit for code files
+        if: runner.os == 'Linux'
+        run: bash tests/code-length.sh
+
+      - name: Prepare Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+
+      - name: Install Linux recovery tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gnupg git-remote-gcrypt
+
+      - name: Install macOS recovery tools
+        if: runner.os == 'macOS'
+        run: |
+          brew install git gnupg git-remote-gcrypt
+
+          # Keep disposable GPG agent socket paths below the macOS length limit.
+          echo 'TMPDIR=/private/tmp' >> "$GITHUB_ENV"
+
+      - name: Check formatting and lints
+        run: |
+          cargo fmt --all --check
+          cargo clippy --locked --offline --all-targets -- -D warnings
+
+      - name: Build helpers and run Rust tests
+        run: |
+          cargo build --locked --offline
+          cargo test --locked --offline
+
+      - name: Verify the crates.io package
+        if: runner.os == 'Linux'
+        run: cargo package --locked --offline
+
+      - name: Test pack splitting across filesystems
+        if: runner.os == 'Linux'
+        run: bash tests/cross-device.sh . /dev/shm
+
+      - name: Test incremental pushes and upstream recovery
+        if: runner.os == 'Linux' || runner.os == 'macOS'
+        run: bash tests/roundtrip.sh
+
+      - name: Test encrypted repacking and independent recovery
+        if: runner.os == 'Linux' || runner.os == 'macOS'
+        run: bash tests/repack.sh
+
+      - name: Test SHA-1 and SHA-256 source and backing formats
+        if: runner.os == 'Linux' || runner.os == 'macOS'
+        run: bash tests/object-formats.sh
+
+      - name: Test Git transports
+        if: runner.os == 'Linux' || runner.os == 'macOS'
+        run: bash tests/transports.sh
+
+      - name: Test multiple writers and recipient privacy
+        if: runner.os == 'Linux' || runner.os == 'macOS'
+        run: bash tests/writers.sh
+
+      - name: Test native Windows transfers in Git Bash
+        if: runner.os == 'Windows'
+        run: |
+          export PATH="$PWD/target/debug:/usr/bin:$PATH"
+          gpg --version
+          GIT_DEFAULT_HASH=sha1 bash tests/windows-transfer.sh
+          GIT_DEFAULT_HASH=sha256 bash tests/windows-transfer.sh
+
+      - name: Test transfers exceeding 2 GiB
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.large_transfer
+        run: |
+          export TMPDIR="$RUNNER_TEMP"
+          if (( $(df -B1 --output=avail "$TMPDIR" | tail -1) < 24 * 1024 ** 3 )); then
+            echo "::error::Large transfer test requires 24 GiB of free space"
+            exit 1
+          fi
+          bash tests/large-transfer.sh

@@ -1,0 +1,19 @@
+[package]
+name = "gpgpack"
+version = "0.1.0"
+edition = "2024"
+description = "GPG-encrypted Git remotes with incremental pushes, pack splitting, and resumable transfers"
+license = "MIT"
+repository = "https://github.com/collindutrow/gpgpack"
+readme = "README.md"
+keywords = ["git", "gpg", "encryption", "backup", "remote-helper"]
+categories = ["command-line-utilities", "development-tools"]
+include = ["src/**", "tests/**", "docs/reference.md", "README.md", "LICENSE", "Cargo.lock"]
+
+[[bin]]
+name = "git-gpgpack"
+path = "src/main.rs"
+
+[[bin]]
+name = "git-remote-gpgpack"
+path = "src/remote.rs"
